@@ -24,7 +24,7 @@ from vm_parser import (CommandType,
 #                       arithmetic.
 # direct push and pop, for pointer and temp
 standard_pushd = '@SP\nA=M\nM=D\n@SP\nM=M+1\n' # done in class but there's a more efficient version.
-#think about assembly for a pop into D 
+standard_popd = '@SP\nAM=M-1\nD=M\n' # similar to above, but pop the stack into d.
 
 
 class CodeWriter(object):
@@ -67,6 +67,33 @@ class CodeWriter(object):
         self.static_name = self.extract_static_name(self._outfile)
 
     def writeArithmetic(self, command: str): # add your code here
+        if command in arithmetic_binary: # add, sub, and, or
+            # pop y first so sub gives x - y.
+            ops = {'add': 'M=D+M', 'sub': 'M=M-D', 'and': 'M=D&M', 'or': 'M=D|M'}
+            assembly = self.gettwo() + ops[command] + '\n'
+
+        elif command in arithmetic_unary: # neg, not
+            # change the top value in place.
+            ops = {'neg': 'M=-M', 'not': 'M=!M'}
+            assembly = self.getone() + ops[command] + '\n'
+
+        else: # comparison command. by elimination, must be in arithmetic_comp
+            # subtract y from x and jump if the comparison is true.
+            jumps = {'eq': 'JEQ', 'lt': 'JLT', 'gt': 'JGT'}
+            label = f'CMP_{command}_{self.comp_counts[command]}'
+            self.comp_counts[command] += 1
+
+            assembly = (
+                self.gettwo()
+                + f'D=M-D\n@{label}_TRUE\nD;{jumps[command]}\n'
+                + self.getone() + f'M=0\n@{label}_DONE\n0;JMP\n'
+                + f'({label}_TRUE)\n' + self.getone() + 'M=-1\n'
+                + f'({label}_DONE)\n'
+            )
+            # all comparison ops leave the result on the stack, so we need to push it.
+
+        with open(self._outfile, 'a') as f:
+            f.write(assembly) # call the file and write the assembly code to it.
         '''
         Write asm for the arithmetic op. all of these ops require 
         one or two stack operands, perform an op, then push the result
@@ -97,7 +124,43 @@ class CodeWriter(object):
         '''
         assert command in [CommandType.C_PUSH, CommandType.C_POP], \
             f'CodeWriter writePushPop: unknown command {command}'
-        # DO WORK!!
+        bases = {'local': 'LCL', 'argument': 'ARG', 'this': 'THIS', 'that': 'THAT'}
+
+        if segment == 'static':
+            self.staticPushPop(command, index)
+            return
+
+        if segment == 'constant':
+            # for constant, the index is the value i push.
+            assembly = f'@{index}\nD=A\n' + standard_pushd
+
+        elif segment in bases:
+            # i add the index to the segment's base address.
+            address = f'@{bases[segment]}\nD=M\n@{index}\n'
+            if command == CommandType.C_PUSH:
+                assembly = address + 'A=D+A\nD=M\n' + standard_pushd
+            else:
+                # i save the address in r13 while i pop the value.
+                assembly = address + 'D=D+A\n@R13\nM=D\n'
+                assembly += standard_popd + '@R13\nA=M\nM=D\n'
+
+        else:
+            # pointer uses this or that. temp starts at ram[5].
+            if segment == 'pointer':
+                address = ['THIS', 'THAT'][index]
+            elif segment == 'temp':
+                address = f'R{5 + index}'
+            else:
+                raise ValueError(f'Unknown VM segment: {segment}')
+
+            if command == CommandType.C_PUSH:
+                assembly = f'@{address}\nD=M\n' + standard_pushd
+            else:
+                assembly = standard_popd + f'@{address}\nM=D\n'
+
+        with open(self._outfile, 'a') as f:
+            f.write(assembly)
+
         # this is writing assembly that corresponds to 
         # push segment i, pop segment i. Using potentially those standard
         # strings you maybe defined above. But some segments are treated
@@ -111,7 +174,14 @@ class CodeWriter(object):
         '''
         varname = f'{self.static_name}.{index}'
         # push at least: write to the file f'@{varname}\nD=M\n' + standard_pushd
-        pass
+       # i use the file name and index to find the static variable.
+        if command == CommandType.C_PUSH:
+            assembly = f'@{varname}\nD=M\n' + standard_pushd
+        else:
+            assembly = standard_popd + f'@{varname}\nM=D\n'
+
+        with open(self._outfile, 'a') as f:
+            f.write(assembly)
 
 
 
@@ -120,14 +190,15 @@ class CodeWriter(object):
         gettwo: pops the stack once, leaving D and M with y and x respectively,
         while sp points to (y or) the new stack top. This is the common first step for all binary ops.
         '''
-        pass
+        # i pop y into d, then move to x.
+        return standard_popd + 'A=A-1\n'
 
     def getone(self):
         '''
         Like gettwo, leaving M with x but without decrementing the stack pointer. common first step
         for not/neg
         '''
-        pass
+        return standard_popd + 'A=A-1\n'
 
     def extract_static_name(self, filename):
         # doing some file path algorithm to the get name without the extension...

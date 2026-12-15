@@ -4,46 +4,55 @@ stough F26
 
 Parser class and the CommandType constants
 follow the API specified in N2T Ch 7.
+
+my approach:
+i clean up the vm file first, then read one command at a time.
+i save the command type and the arguments the translator needs.
 '''
 
 from enum import Enum
 
 class CommandType(Enum):
     C_ARITMETIC = 0
-    C_PUSH      = 1
-    C_POP       = 2
-    C_LABEL     = 3
-    C_GOTO      = 4
-    C_IF        = 5
-    C_FUNCTION  = 6
-    C_RETURN    = 7
-    C_CALL      = 8
-    C_NONE      = 9
+    C_PUSH = 1
+    C_POP = 2
+    C_LABEL = 3
+    C_GOTO = 4
+    C_IF = 5
+    C_FUNCTION = 6
+    C_RETURN = 7
+    C_CALL = 8
+    C_NONE = 9
 
-arithmetic_all = [ 'add', 'sub', 'neg', 'eq', 'gt', 'lt', 'and', 'or', 'not' ]
-arithmetic_comp = [ 'eq', 'gt', 'lt' ]
-arithmetic_unary = [ 'neg', 'not' ]
-arithmetic_binary = [ 'add', 'sub', 'and', 'or' ]
+
+arithmetic_all = ['add', 'sub', 'neg', 'eq', 'gt', 'lt', 'and', 'or', 'not']
+arithmetic_comp = ['eq', 'gt', 'lt']
+arithmetic_unary = ['neg', 'not']
+arithmetic_binary = ['add', 'sub', 'and', 'or']
+
 
 class Parser(object):
     def __init__(self, inputfile):
         self._inputfile = inputfile
         self._lines = []
         self._preprocessFile()
+        # i start at -1 so the first advance takes me to line 0.
         self._cur = -1
         self._ctype = CommandType.C_NONE
         self._carg1 = None
         self._carg2 = None
 
     def hasMoreLines(self):
-        pass
+        return self._cur < len(self._lines) - 1
 
     def advance(self) -> None:
-        # if there are more lines, then advance and interpret
-        pass
+        # i move to the next command and read it.
+        if self.hasMoreLines():
+            self._cur += 1
+            self._interpretLine()
 
     def curLine(self):
-        assert self._cur > 0, 'Parser error curLine: no current line.\n'
+        assert self._cur >= 0, 'Parser error curLine: no current line.\n'
         return self._lines[self._cur]
 
     def commandType(self):
@@ -57,47 +66,33 @@ class Parser(object):
         return self._carg1
 
     def arg2(self):
-        assert self._ctype in [CommandType.C_PUSH, CommandType.C_POP, \
-                               CommandType.C_FUNCTION, CommandType.C_CALL], \
-                                f'Parser Error: no arg2 for {self._lines[self._cur]}.\n'
+        assert self._ctype in (
+            CommandType.C_PUSH, CommandType.C_POP,
+            CommandType.C_FUNCTION, CommandType.C_CALL,
+        ), f'Parser Error: no arg2 for {self._lines[self._cur]}.\n'
         return self._carg2
 
     def _interpretLine(self) -> None:
-        line = self._lines[self._cur]
-        tokens = [x for x in line.split(' ') if len(x)>0]
+        tokens = self.curLine().split()
+        operation = tokens[0]
 
-        assert len(tokens) > 0, 'Parser Error: could not tokenize {line}.\n'\
-
-        ## LINE INTERPRETATION GOES HERE: be sure to set all of _ctype, _carg1, and _carg2
-        # based on what tokens[0] is (maybe it's 'push', maybe it's 'lt', ...)
-
-        # Read the first token and select among push/pop/arithmetic
-        
-        '''
-        else:
-            print(f'Parser: this parser does not process {line}, will force C_LABEL.\n')
-            self._ctype = CommandType.C_LABEL
-            self._carg1 = None
+        if operation in arithmetic_all:
+            # for add or sub, i only save the operation.
+            self._ctype = CommandType.C_ARITMETIC
+            self._carg1 = operation
             self._carg2 = None
-        '''
-
+        elif operation in ('push', 'pop'):
+            # for push local 2, i save local and the number 2.
+            self._ctype = CommandType.C_PUSH if operation == 'push' else CommandType.C_POP
+            self._carg1 = tokens[1]
+            self._carg2 = int(tokens[2])
+        else:
+            raise ValueError(f'Unsupported VM command: {operation}')
 
     def _preprocessFile(self) -> None:
-        '''
-        Preprocess the input file, removing comments and whitespace, and storing
-        the lines in self.lines.
-        '''
-        try:
-            all_lines = open(self._inputfile, 'r').read().split('\n')
-        except FileNotFoundError:
-            print(f'Read Error: could not read {self._inputfile}.')
-        except Exception as e:
-            print(f'Unexpected Error: {e}')
-        # filter the lines for comments and blanks:
-        for line in all_lines:
-            line = line.lstrip().rstrip()
-            if line == '' or line[0] == '/':
-                continue 
-            self._lines.append(line)
-
-
+        # i remove comments and skip blank lines before reading commands.
+        with open(self._inputfile, 'r') as source:
+            for line in source:
+                command = line.split('//', 1)[0].strip()
+                if command:
+                    self._lines.append(command)

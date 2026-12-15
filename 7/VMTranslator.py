@@ -31,9 +31,16 @@ def vm_translate(inputfile):
 
     while (parser.hasMoreLines()):
         parser.advance()
+        # i put the vm command above its assembly so i can follow the output.
+        coder.writeComment(parser.curLine())
+        command = parser.commandType()
 
-        ### DO STUFF?
-
+        # math only needs the operation. push and pop also need a segment and index.
+        if command == CommandType.C_ARITMETIC:
+            coder.writeArithmetic(parser.arg1())
+        else:
+            coder.writePushPop(command, parser.arg1(), parser.arg2())
+            
     coder.close()
     coder.writeComment('VMTranslator: finished translation.')
 
