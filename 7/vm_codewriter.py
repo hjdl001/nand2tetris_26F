@@ -194,11 +194,8 @@ class CodeWriter(object):
         return standard_popd + 'A=A-1\n'
 
     def getone(self):
-        '''
-        Like gettwo, leaving M with x but without decrementing the stack pointer. common first step
-        for not/neg
-        '''
-        return standard_popd + 'A=A-1\n'
+        # i go to the top value without moving sp.
+        return '@SP\nA=M-1\n'
 
     def extract_static_name(self, filename):
         # doing some file path algorithm to the get name without the extension...
